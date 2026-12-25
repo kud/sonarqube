@@ -138,6 +138,19 @@ test("issues pass filters, branch, paging and cap the page size", async () => {
   }
 })
 
+test("issues send the pull request only when given", async () => {
+  const fake = await startFakeSonarQube(() => ({ body: { issues: [] } }))
+  try {
+    const client = new SonarQubeClient({ host: fake.host })
+    await client.getIssues({ project: "my-project", pullRequest: "42" })
+    await client.getIssues({ project: "my-project" })
+    assert.equal(fake.requests[0].query.pullRequest, "42")
+    assert.ok(!("pullRequest" in fake.requests[1].query))
+  } finally {
+    await fake.close()
+  }
+})
+
 test("newCode sends inNewCodePeriod=true", async () => {
   const fake = await startFakeSonarQube(() => ({ body: { issues: [] } }))
   try {
