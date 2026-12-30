@@ -482,3 +482,26 @@ test("issue source does not fall back to sources/show for a named ref", async ()
     await fake.close()
   }
 })
+
+test("issue source reads the configured branch unless the caller names a ref", async () => {
+  const fake = await refSource()
+  try {
+    const client = new SonarQubeClient({ host: fake.host, branch: "develop" })
+    const issue = { component: "my-project:a.ts", line: 1 }
+    await client.getIssueSource(issue)
+    await client.getIssueSource(issue, 0, { branch: "" })
+    await client.getIssueSource(issue, 0, { branch: "feature/x" })
+    await client.getIssueSource(issue, 0, { pullRequest: "42" })
+    assert.deepEqual(
+      fake.requests.map((r) => r.query),
+      [
+        { key: "my-project:a.ts", branch: "develop" },
+        { key: "my-project:a.ts", branch: "develop" },
+        { key: "my-project:a.ts", branch: "feature/x" },
+        { key: "my-project:a.ts", pullRequest: "42" },
+      ],
+    )
+  } finally {
+    await fake.close()
+  }
+})

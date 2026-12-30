@@ -53,12 +53,14 @@ export class SonarQubeClient {
   readonly host: string
   private readonly token?: string
   private readonly tokenEnv?: string
+  private readonly branch?: string
 
   constructor(config: SonarQubeConfig) {
     if (!config.host) throw new MissingHostError()
     this.host = config.host.replace(/\/+$/, "")
     this.token = config.token || undefined
     this.tokenEnv = config.tokenEnv
+    this.branch = config.branch || undefined
   }
 
   private authHeaders(): Record<string, string> {
@@ -168,7 +170,8 @@ export class SonarQubeClient {
 
   /**
    * Source lines around an issue, or null when the source cannot be fetched.
-   * Reads the main branch unless `ref` names a branch or pull request.
+   * Reads the branch or pull request in `ref`, else the configured branch,
+   * else the main branch.
    */
   async getIssueSource(
     issue: Pick<Issue, "component" | "line" | "textRange">,
@@ -176,7 +179,10 @@ export class SonarQubeClient {
     ref: { branch?: string; pullRequest?: string } = {},
   ): Promise<IssueSource | null> {
     if (!issue?.component) return null
-    const content = await this.fetchSourceContent(issue.component, ref)
+    const content = await this.fetchSourceContent(
+      issue.component,
+      ref.branch || ref.pullRequest ? ref : { branch: this.branch },
+    )
     if (!content) return null
 
     const focus = issue.line || issue.textRange?.startLine
