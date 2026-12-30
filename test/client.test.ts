@@ -426,3 +426,59 @@ test("explainGate fetches the status and models it", async () => {
     await fake.close()
   }
 })
+
+// Serves different lines per ref, as SonarQube does for branches and pull requests.
+const refSource = () =>
+  startFakeSonarQube((req) => ({
+    text: req.query.pullRequest
+      ? `pr ${req.query.pullRequest}`
+      : (req.query.branch ?? "main"),
+  }))
+
+test("issue source reads the branch or pull request the caller names", async () => {
+  const fake = await refSource()
+  try {
+    const client = new SonarQubeClient({ host: fake.host })
+    const issue = { component: "my-project:a.ts", line: 1 }
+    const onBranch = await client.getIssueSource(issue, 0, {
+      branch: "feature/x",
+    })
+    const onPullRequest = await client.getIssueSource(issue, 0, {
+      pullRequest: "42",
+    })
+    const onDefault = await client.getIssueSource(issue, 0)
+    assert.equal(onBranch?.content, "feature/x")
+    assert.equal(onPullRequest?.content, "pr 42")
+    assert.equal(onDefault?.content, "main")
+    assert.deepEqual(
+      fake.requests.map((r) => r.query),
+      [
+        { key: "my-project:a.ts", branch: "feature/x" },
+        { key: "my-project:a.ts", pullRequest: "42" },
+        { key: "my-project:a.ts" },
+      ],
+    )
+  } finally {
+    await fake.close()
+  }
+})
+
+test("issue source does not fall back to sources/show for a named ref", async () => {
+  const fake = await startFakeSonarQube((req) =>
+    req.path === "/api/sources/raw"
+      ? { status: 404 }
+      : { body: { sources: [{ code: "main line" }] } },
+  )
+  try {
+    const client = new SonarQubeClient({ host: fake.host })
+    const issue = { component: "my-project:a.ts", line: 1 }
+    for (const ref of [{ branch: "feature/x" }, { pullRequest: "42" }])
+      assert.equal(await client.getIssueSource(issue, 0, ref), null)
+    assert.deepEqual(
+      fake.requests.map((r) => r.path),
+      ["/api/sources/raw", "/api/sources/raw"],
+    )
+  } finally {
+    await fake.close()
+  }
+})

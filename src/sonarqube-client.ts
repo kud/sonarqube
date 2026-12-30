@@ -166,13 +166,17 @@ export class SonarQubeClient {
     }
   }
 
-  /** Source lines around an issue, or null when the source cannot be fetched. */
+  /**
+   * Source lines around an issue, or null when the source cannot be fetched.
+   * Reads the main branch unless `ref` names a branch or pull request.
+   */
   async getIssueSource(
     issue: Pick<Issue, "component" | "line" | "textRange">,
     contextLines = 5,
+    ref: { branch?: string; pullRequest?: string } = {},
   ): Promise<IssueSource | null> {
     if (!issue?.component) return null
-    const content = await this.fetchSourceContent(issue.component)
+    const content = await this.fetchSourceContent(issue.component, ref)
     if (!content) return null
 
     const focus = issue.line || issue.textRange?.startLine
@@ -189,10 +193,19 @@ export class SonarQubeClient {
     return { content, snippet: snippet.join("\n"), start, end, focus }
   }
 
-  private async fetchSourceContent(key: string): Promise<string | null> {
+  private async fetchSourceContent(
+    key: string,
+    { branch, pullRequest }: { branch?: string; pullRequest?: string },
+  ): Promise<string | null> {
     try {
-      return await this.getText("/api/sources/raw", { key })
+      return await this.getText("/api/sources/raw", {
+        key,
+        branch,
+        pullRequest,
+      })
     } catch {
+      // sources/show is not known to take a ref, so it could answer with main's lines.
+      if (branch || pullRequest) return null
       try {
         const show = await this.getJson("/api/sources/show", { key })
         if (!Array.isArray(show.sources)) return null
